@@ -1,6 +1,6 @@
 # AI 工作流积分与中控系统 - 分步骤对齐文档
 
-> 版本：v0.5.0  
+> 版本：v0.5.1  
 > 状态：讨论稿 / 已固化 Step 1、Step 2、Step 3、Step 4，并补全 Step 5、Step 6 的首版落地草案  
 > 目标：用于逐步对齐 AI 工作流应用的积分系统、中控系统、计量方案、后台系统、接入方式与实施计划。  
 > 使用方式：后续可在新对话中按“步骤编号”继续补充，避免上下文过长。
@@ -92,7 +92,7 @@
 - 工作流纳管
 - 调用登记
 - 调用结果回写
-- 固定积分计量
+- 积分计量能力
 - 统一统计
 - 积分账户
 - 积分流水
@@ -126,7 +126,8 @@
 
 - 第一阶段目标仍是建立最小闭环计量系统，不重构现有平台
 - 第一阶段继续采用外挂式中控与计量系统，包住现有 H5 + n8n + Python 流程链路
-- 第一阶段计量方式采用 **按工作流固定积分**
+- 第一阶段计量方式采用 **按工作流配置计量规则**
+- 第一阶段以固定积分工作流为主，并支持 `WF-003` 这类按结果数量计量的特殊工作流
 - 固定积分在结算时支持两层折扣：
   - 用户维度折扣
   - 工作流维度折扣
@@ -143,7 +144,7 @@
 - 工作流纳管
 - 调用前登记
 - 调用结果回写
-- 固定积分计量
+- 积分计量能力
 - 用户折扣配置
 - 工作流折扣配置
 - 积分预扣与失败回滚
@@ -172,7 +173,8 @@
 ### 已基本确定，无需继续在 Step 1 讨论的问题
 
 - 第一阶段是否做计量：已确定
-- 是否采用固定积分：已确定
+- 是否支持固定积分工作流：已确定
+- 是否支持按结果数量计量工作流：已确定
 - 是否采用预扣/冻结：已确定
 - 失败是否全额回滚：已确定
 - 是否支持人工补积分和赠送积分：已确定
@@ -322,7 +324,7 @@
 
 ### 图生图工作流结算规则
 
-- 前端或调用侧在发起 `WF-003` 时，需要提供预估生成张数
+- `WF-003` 在调用登记阶段，由中台根据业务摘要和计量规则计算预估生成张数
 - 中台根据预估张数计算预冻结积分
 - 工作流执行结束后，需要回传实际完成张数
 - 中台根据实际完成张数重新计算应扣积分
@@ -344,7 +346,6 @@
 
 ### Step 3 剩余待讨论问题
 
-- `WF-003` 当前免费试用阶段，是否通过“工作流折扣 = 0”实现不扣费
 - `WF-003` 预估张数的来源字段如何定义
 - 是否需要设置单次调用最大可生成张数
 - 是否需要设置单次调用最大可扣积分上限
@@ -390,7 +391,7 @@
 
 - `积分系统前端`
   - 用户进入系统后的主前端
-  - 负责产品选择、积分展示、调用记录和结果查看
+  - 负责工作流选择、积分展示、调用记录和结果查看
 - `业务前端`
   - 某个具体工作流对应的业务输入页面
   - 负责采集该工作流自身需要的业务参数
@@ -398,13 +399,13 @@
     - `WF-003 业务前端`：图生图上传和车名输入页面
 - `中台`
   - 负责用户校验、积分冻结、结算、统计、记录沉淀
-- `n8n`
+- `n8n / Python 工作流`
   - 负责工作流执行、第三方调用、结果汇总
 
 ### Step 4 当前正式结论
 
 - 用户统一从 `积分系统前端` 进入系统
-- 用户在积分系统前端选择产品后，再进入对应的 `业务前端`
+- 用户在积分系统前端选择工作流后，再进入对应的 `业务前端`
 - 第一阶段推荐采用：`业务前端 -> 中台登记 -> n8n / Python 工作流 -> 中台回写`
 - 中台不强制承担文件中转，但必须承担：
   - 登录态校验后的用户身份承接
@@ -423,8 +424,8 @@
 #### 统一链路
 
 1. 用户进入 `积分系统前端`
-2. 用户选择某个产品
-3. 系统进入该产品对应的 `业务前端`
+2. 用户选择某个工作流
+3. 系统进入该工作流对应的 `业务前端`
 4. `业务前端` 收集业务输入参数
 5. `业务前端` 基于同站点登录态向中台发起调用登记请求
 6. 中台完成用户校验、积分校验、预冻结，并返回 `run_id`
@@ -437,7 +438,7 @@
 #### 统一职责划分
 
 - `积分系统前端`
-  - 负责产品选择
+  - 负责工作流选择
   - 负责用户身份承接
   - 负责积分展示、调用记录、结果查看
 - `业务前端`
@@ -474,16 +475,77 @@
 
 ### 现有工作流改造方案
 
+#### 统一时序原则
+
+- 第一阶段现有工作流的改造时序，统一按 `WF-003` 的标准链路描述
+- 标准链路为：
+  1. 用户进入 `积分系统前端`
+  2. 用户选择工作流
+  3. 进入对应的 `业务前端`（如无，则跳过）
+  4. 提交业务参数（如无业务页面，则由调用方直接提交）
+  5. 调用侧先向中台发起调用登记
+  6. 中台完成用户校验、预冻结、`run_id` 分配
+  7. 调用侧携带 `run_id` 触发 `n8n / Python 工作流`
+  8. 工作流执行实际业务逻辑
+  9. 工作流执行结束后回写中台
+  10. 中台完成结算、回滚、统计和记录沉淀
+  11. 用户后续统一通过 `积分系统前端` 查看记录、积分变化和结果状态（如该工作流无前端查看入口，则跳过）
+- 不同工作流之间的区别，不再体现在“时序是否不同”，而体现在：
+  - 是否存在 `业务前端`
+  - 计量模式是否固定或可变
+  - 业务参数类型不同
+  - 结果回写内容不同
+  - 是否需要同步 `Respond to Webhook`
+
+#### WF-001 改造方案
+
+- `WF-001` 是 Python 单线程测试流
+- 第一阶段作为 `Python` 执行链路的纳管样板
+- 时序统一按标准链路执行，其中：
+  - 无 `积分系统前端` 页面承接时，可由测试调用方代替发起
+  - 无独立 `业务前端`，跳过“进入业务前端”步骤
+  - 业务参数较少，由调用方直接提交
+- 重点验证：
+  - 调用登记
+  - `run_id` 透传
+  - 成功扣费
+  - 失败回滚
+
+##### WF-001 时序映射说明
+
+1. 调用方请求中台调用登记接口
+2. 中台完成校验后返回：
+   - `run_id`
+   - 冻结结果
+3. 调用方携带 `run_id` 请求 Python 流程入口
+4. Python 流程执行实际逻辑
+5. 若成功：
+   - 调中台结果回写接口，标记成功并正式扣费
+6. 若失败：
+   - 调中台结果回写接口，标记失败并执行回滚
+
+##### WF-001 改造重点
+
+- 增加调用方向中台的登记步骤
+- 增加 `run_id` 透传
+- 增加中台成功回写节点
+- 增加中台失败回写节点
+- 保持当前 Python 执行逻辑不重构
+
 #### WF-002 改造方案
 
 - `WF-002` 是固定计费工作流，单次 10 积分
 - 适合作为中台测试样板流优先改造
-- 它的核心目标不是复杂业务完整，而是先跑通：
+- 时序统一按标准链路执行，其中：
+  - 无 `积分系统前端` 页面承接时，可由测试调用方代替发起
+  - 无独立 `业务前端`，跳过“进入业务前端”步骤
+  - 业务参数由调用方直接提交
+- 核心目标不是复杂业务完整，而是先跑通：
   - 预冻结
   - 成功扣费
   - 失败回滚
 
-##### WF-002 推荐链路
+##### WF-002 时序映射说明
 
 1. 调用方先请求中台调用登记接口
 2. 中台完成校验后返回：
@@ -491,8 +553,6 @@
    - 冻结结果
 3. 调用方再请求 n8n webhook
 4. n8n 整理基础参数：
-   - `user_id`
-   - `product_code`
    - `workflow_code=WF-002`
    - `run_id`
    - `prompt`
@@ -520,11 +580,12 @@
 - `WF-003` 是可变计量工作流
 - 当前由 `WF-003 业务前端` 承担图片上传、车名输入、业务参数采集
 - 当前最终收图落点是飞书表单，不是业务前端页面
+- 时序作为第一阶段标准链路样板
 
-##### WF-003 推荐链路
+##### WF-003 时序映射说明
 
 1. 用户进入 `积分系统前端`
-2. 用户选择 `WF-003` 产品
+2. 用户选择 `WF-003` 工作流
 3. 进入 `WF-003 业务前端`
 4. 用户填写车名、上传图片、提交业务参数
 5. `WF-003 业务前端` 基于同站点登录态向中台发起调用登记
@@ -542,7 +603,7 @@
 
 - 增加 `业务前端 -> 中台` 的调用登记步骤
 - 增加 `run_id` 透传
-- 由中台或登记规则计算预估生成张数
+- 由中台在登记阶段根据业务摘要和计量规则计算预估生成张数
 - 增加实际完成张数回写
 - 增加中台结束回写节点
 - 保留现有图片上传和第三方调用结构
@@ -561,7 +622,6 @@
 后续新工作流至少需要统一以下变量：
 
 - `user_id`
-- `product_code`
 - `workflow_code`
 - `run_id`
 - `request_id` 或等价幂等标识
@@ -618,8 +678,8 @@
 
 ### N8N 流程通用改造建议
 
-1. 增加“开始登记中台”节点
-2. 增加 `run_id` 透传与汇总
+1. 配合 `业务前端 -> 中台` 登记链路，统一接收并透传 `run_id`
+2. 增加 `run_id` 汇总与结果关联
 3. 增加“结束回写中台”节点
 4. 统一成功/失败输出对象
 5. 不建议继续依赖 `$getWorkflowStaticData('global')` 存关键业务状态
@@ -631,8 +691,10 @@
 1. 优先改造 `WF-002`
    - 先跑通固定计费闭环
 2. 再改造 `WF-003`
-   - 接入可变计量闭环
-3. 再把这套规范推广到后续新工作流
+   - 接入标准链路下的可变计量闭环
+3. 再改造 `WF-001`
+   - 补齐 Python 执行链路的纳管样板
+4. 再把这套规范推广到后续新工作流
 
 ### 当前待继续确认的问题
 
@@ -640,7 +702,7 @@
 - `业务前端 -> 中台` 的调用登记接口字段结构
 - `业务前端 -> n8n` 需要透传哪些最小字段
 - 中台结果回写接口的入参字段结构
-- `WF-003` 当前免费试用阶段如何配置冻结与扣费
+- 同站点登录态在 `业务前端 -> 中台` 这段如何完成服务端校验
 - 飞书表单与中台记录之间是否需要统一主键映射
 
 ### 输出物
@@ -671,7 +733,8 @@
 
 ### Step 5 当前正式结论
 
-- 第一阶段数据库建议采用 **PostgreSQL**
+- 第一阶段数据库正式采用 `MySQL`
+- 第一阶段表结构、字段类型、索引与事务设计按 MySQL 口径展开
 - 第一阶段先按“核心主表 + 少量配置表”设计，避免一开始把会员、套餐、复杂权限一并做进去
 - 第一阶段调用、账务、计量必须共用同一个 `run_id`
 - 积分账户必须拆分：
@@ -709,18 +772,19 @@ workflow_definitions
 
 | 字段名 | 类型 | 说明 |
 |---|---|---|
-| `id` | `bigserial` | 主键 |
-| `user_id` | `varchar(64)` | 业务用户唯一标识，建议由积分系统统一生成或承接现有用户体系 |
+| `id` | `bigint unsigned auto_increment` | 主键 |
+| `user_id` | `varchar(64)` | 主站 `user_id`，第一阶段由中台直接复用 |
 | `user_name` | `varchar(128)` | 用户名称或展示名 |
 | `mobile` | `varchar(32)` | 手机号，可为空 |
 | `status` | `varchar(32)` | 用户状态，如 `active` / `disabled` |
-| `source` | `varchar(32)` | 用户来源，如 `h5` / `admin_import` |
-| `created_at` | `timestamptz` | 创建时间 |
-| `updated_at` | `timestamptz` | 更新时间 |
+| `source` | `varchar(32)` | 用户来源，如 `main_site` / `admin_import` |
+| `created_at` | `datetime` | 创建时间 |
+| `updated_at` | `datetime` | 更新时间 |
 
 当前建议：
 
-- `user_id` 作为业务侧统一用户标识
+- 第一阶段中台直接复用主站 `user_id`
+- `user_id` 同时作为主站用户标识和中台业务用户标识
 - 数据库内部仍保留自增 `id` 作为物理主键
 - 第一阶段先不做复杂用户画像
 
@@ -732,10 +796,9 @@ workflow_definitions
 
 | 字段名 | 类型 | 说明 |
 |---|---|---|
-| `id` | `bigserial` | 主键 |
+| `id` | `bigint unsigned auto_increment` | 主键 |
 | `workflow_code` | `varchar(32)` | 工作流编码，如 `WF-003` |
 | `workflow_name` | `varchar(128)` | 工作流名称 |
-| `product_code` | `varchar(64)` | 所属产品编码 |
 | `entry_type` | `varchar(32)` | 接入形态，如 `webhook` / `frontend+webhook` / `cli` |
 | `runtime_type` | `varchar(32)` | 执行载体，如 `n8n` / `python` |
 | `metering_mode` | `varchar(32)` | `fixed_points` / `result_count` |
@@ -744,15 +807,15 @@ workflow_definitions
 | `max_estimated_count` | `integer` | 单次最大预估数量，可为空 |
 | `max_charge_points` | `integer` | 单次最大扣分上限，可为空 |
 | `current_status` | `varchar(32)` | `测试中` / `已运行` / `已上线` / `已暂停` |
-| `billing_enabled` | `boolean` | 当前是否实际扣费 |
 | `description` | `text` | 工作流说明 |
-| `created_at` | `timestamptz` | 创建时间 |
-| `updated_at` | `timestamptz` | 更新时间 |
+| `created_at` | `datetime` | 创建时间 |
+| `updated_at` | `datetime` | 更新时间 |
 
 当前建议：
 
-- `WF-003` 免费试用阶段，可通过 `billing_enabled=false` 控制不正式扣费
-- 即使不正式扣费，也建议保留“理论计量值”，便于后续做统计对比
+- 第一阶段不单独设计“免费试用开关”
+- 如需给体验用户使用，通过发放高积分账号解决
+- 第一阶段账务逻辑保持一套，不因试用场景单独分叉
 
 #### 3. `workflow_runs`
 
@@ -762,34 +825,33 @@ workflow_definitions
 
 | 字段名 | 类型 | 说明 |
 |---|---|---|
-| `id` | `bigserial` | 主键 |
+| `id` | `bigint unsigned auto_increment` | 主键 |
 | `run_id` | `varchar(64)` | 全局唯一运行单号 |
 | `request_id` | `varchar(64)` | 幂等请求号 |
 | `user_id` | `varchar(64)` | 业务用户标识 |
-| `product_code` | `varchar(64)` | 产品编码 |
 | `workflow_code` | `varchar(32)` | 工作流编码 |
 | `status` | `varchar(32)` | `submitted` / `running` / `success` / `failed` / `timeout` / `cancelled` |
-| `billing_status` | `varchar(32)` | `not_needed` / `frozen` / `charged` / `rolled_back` / `free_pass` |
+| `billing_status` | `varchar(32)` | `frozen` / `charged` / `rolled_back` |
 | `metering_mode` | `varchar(32)` | 冗余存储当前计量模式 |
 | `estimated_count` | `integer` | 预估结果数，可为空 |
 | `actual_completed_count` | `integer` | 实际完成结果数，可为空 |
 | `base_points_snapshot` | `integer` | 基础积分快照 |
 | `unit_points_snapshot` | `integer` | 单位积分快照 |
-| `user_discount_snapshot` | `numeric(6,4)` | 用户折扣快照 |
-| `workflow_discount_snapshot` | `numeric(6,4)` | 工作流折扣快照 |
+| `user_discount_snapshot` | `decimal(6,4)` | 用户折扣快照 |
+| `workflow_discount_snapshot` | `decimal(6,4)` | 工作流折扣快照 |
 | `estimated_frozen_points` | `integer` | 预冻结积分 |
 | `final_charge_points` | `integer` | 最终扣减积分 |
 | `refund_points` | `integer` | 回退积分 |
-| `request_payload_summary` | `jsonb` | 请求摘要 |
-| `result_summary` | `jsonb` | 结果摘要 |
+| `request_payload_summary` | `json` | 请求摘要 |
+| `result_summary` | `json` | 结果摘要 |
 | `result_url` | `text` | 结果地址，可为空 |
 | `external_task_id` | `varchar(128)` | 第三方任务号，可为空 |
 | `error_code` | `varchar(64)` | 错误码，可为空 |
 | `error_message` | `text` | 错误说明，可为空 |
-| `started_at` | `timestamptz` | 开始时间 |
-| `finished_at` | `timestamptz` | 完成时间，可为空 |
-| `created_at` | `timestamptz` | 创建时间 |
-| `updated_at` | `timestamptz` | 更新时间 |
+| `started_at` | `datetime` | 开始时间 |
+| `finished_at` | `datetime` | 完成时间，可为空 |
+| `created_at` | `datetime` | 创建时间 |
+| `updated_at` | `datetime` | 更新时间 |
 
 当前建议：
 
@@ -805,15 +867,15 @@ workflow_definitions
 
 | 字段名 | 类型 | 说明 |
 |---|---|---|
-| `id` | `bigserial` | 主键 |
+| `id` | `bigint unsigned auto_increment` | 主键 |
 | `user_id` | `varchar(64)` | 业务用户标识，唯一 |
 | `available_points` | `integer` | 可用积分 |
 | `frozen_points` | `integer` | 冻结积分 |
 | `total_recharged_points` | `integer` | 累计入账积分 |
 | `total_consumed_points` | `integer` | 累计消费积分 |
 | `status` | `varchar(32)` | 账户状态 |
-| `created_at` | `timestamptz` | 创建时间 |
-| `updated_at` | `timestamptz` | 更新时间 |
+| `created_at` | `datetime` | 创建时间 |
+| `updated_at` | `datetime` | 更新时间 |
 
 当前建议：
 
@@ -828,7 +890,7 @@ workflow_definitions
 
 | 字段名 | 类型 | 说明 |
 |---|---|---|
-| `id` | `bigserial` | 主键 |
+| `id` | `bigint unsigned auto_increment` | 主键 |
 | `ledger_no` | `varchar(64)` | 流水号 |
 | `user_id` | `varchar(64)` | 业务用户标识 |
 | `run_id` | `varchar(64)` | 关联运行单号，可为空 |
@@ -842,7 +904,7 @@ workflow_definitions
 | `operator_type` | `varchar(32)` | `system` / `admin` / `workflow` |
 | `operator_id` | `varchar(64)` | 操作人或系统标识 |
 | `remark` | `varchar(255)` | 备注 |
-| `created_at` | `timestamptz` | 创建时间 |
+| `created_at` | `datetime` | 创建时间 |
 
 推荐枚举：
 
@@ -862,15 +924,15 @@ workflow_definitions
 
 | 字段名 | 类型 | 说明 |
 |---|---|---|
-| `id` | `bigserial` | 主键 |
+| `id` | `bigint unsigned auto_increment` | 主键 |
 | `user_id` | `varchar(64)` | 业务用户标识 |
-| `discount_rate` | `numeric(6,4)` | 折扣系数，如 `0.8000` |
+| `discount_rate` | `decimal(6,4)` | 折扣系数，如 `0.8000` |
 | `effective_status` | `varchar(32)` | `active` / `inactive` |
-| `start_at` | `timestamptz` | 生效开始时间 |
-| `end_at` | `timestamptz` | 生效结束时间，可为空 |
+| `start_at` | `datetime` | 生效开始时间 |
+| `end_at` | `datetime` | 生效结束时间，可为空 |
 | `remark` | `varchar(255)` | 备注 |
-| `created_at` | `timestamptz` | 创建时间 |
-| `updated_at` | `timestamptz` | 更新时间 |
+| `created_at` | `datetime` | 创建时间 |
+| `updated_at` | `datetime` | 更新时间 |
 
 #### 7. `workflow_point_rules`
 
@@ -880,16 +942,15 @@ workflow_definitions
 
 | 字段名 | 类型 | 说明 |
 |---|---|---|
-| `id` | `bigserial` | 主键 |
+| `id` | `bigint unsigned auto_increment` | 主键 |
 | `workflow_code` | `varchar(32)` | 工作流编码 |
-| `discount_rate` | `numeric(6,4)` | 工作流折扣系数 |
-| `billing_enabled` | `boolean` | 是否启用正式扣费 |
+| `discount_rate` | `decimal(6,4)` | 工作流折扣系数 |
 | `effective_status` | `varchar(32)` | `active` / `inactive` |
-| `start_at` | `timestamptz` | 生效开始时间 |
-| `end_at` | `timestamptz` | 生效结束时间，可为空 |
+| `start_at` | `datetime` | 生效开始时间 |
+| `end_at` | `datetime` | 生效结束时间，可为空 |
 | `remark` | `varchar(255)` | 备注 |
-| `created_at` | `timestamptz` | 创建时间 |
-| `updated_at` | `timestamptz` | 更新时间 |
+| `created_at` | `datetime` | 创建时间 |
+| `updated_at` | `datetime` | 更新时间 |
 
 ### 当前推荐建模原则
 
@@ -897,7 +958,8 @@ workflow_definitions
 2. 历史计费相关值一律保留快照，不依赖实时配置回算
 3. 账务状态和执行状态分开，避免“执行成功但账务失败”时无法追查
 4. `run_id`、`request_id` 都要保留，分别解决运行追踪与幂等问题
-5. 能结构化的字段优先结构化，业务摘要用 `jsonb` 承接
+5. 能结构化的字段优先结构化，业务摘要字段按 MySQL `json` 类型承接
+6. MySQL 层建议统一使用 `InnoDB` 引擎，保证冻结、扣减、回滚链路的事务一致性
 
 ### Step 5 当前已基本确定的内容
 
@@ -906,10 +968,11 @@ workflow_definitions
 - 积分账户必须同时维护可用积分与冻结积分
 - `workflow_runs` 必须同时承接执行事实与结算快照
 - 可变计量工作流必须同时保存预估值与实际值
+- 第一阶段中台直接复用主站 `user_id`
+- `point_accounts` 与 `users` 第一阶段按一对一设计
 
 ### Step 5 仍待继续确认的问题
 
-- `user_id` 由现有 H5 用户体系直接透传，还是由新积分系统重新分配
 - 是否需要单独增加 `admin_users` 与后台操作日志表
 - `result_url` 只保留单地址，还是需要单独的结果明细表
 - `WF-003` 的飞书记录号是否单独落字段
@@ -930,6 +993,74 @@ workflow_definitions
 
 明确第一期需要哪些 API。
 
+### Step 6 前置定义：中台第一阶段功能定位
+
+在讨论接口之前，先明确中台第一阶段的功能边界。
+
+当前确认的中台定位为：
+
+**中台第一阶段是“调用登记、积分结算、记录沉淀、基础后台支撑中心”，不是业务执行中心，也不是文件处理中心。**
+
+### 中台第一阶段必须负责的功能
+
+1. 用户身份承接
+   - 基于同站点登录态识别当前用户
+   - 拒绝未登录调用
+2. 工作流调用登记
+   - 接收调用前登记请求
+   - 校验工作流是否存在、是否可用
+   - 生成 `run_id`
+3. 积分校验与冻结
+   - 校验用户积分是否足够
+   - 按计量规则计算预冻结积分
+   - 执行冻结
+4. 工作流执行结果接收
+   - 接收 `n8n / Python 工作流` 的执行结束回写
+   - 记录执行状态、结果摘要、错误信息
+5. 结算与回滚
+   - 成功时正式扣减
+   - 失败时回滚冻结
+   - 对 `WF-003` 按实际完成张数结算
+6. 调用记录沉淀
+   - 保存调用状态、时间、结果摘要、结算信息
+7. 积分账户与积分流水
+   - 维护可用积分和冻结积分
+   - 记录冻结、扣减、回滚、人工调整等流水
+8. 基础后台支撑
+   - 支撑工作流查询
+   - 支撑调用记录查询
+   - 支撑积分账户查询
+   - 支撑积分流水查询
+   - 支撑人工积分调整
+
+### 中台第一阶段明确不负责的功能
+
+1. 不负责复杂业务执行
+   - 不执行图生图业务逻辑
+   - 不替代 `n8n / Python 工作流`
+2. 不负责文件中转
+   - 不接收图片文件本体
+   - 不承担对象存储职责
+3. 不负责重做业务前端
+   - 不承接业务页面交互
+   - 不替代 `WF-003 业务前端`
+4. 不负责复杂会员和套餐体系
+5. 不负责完整风控系统
+6. 不负责 BI 报表系统
+7. 不负责统一代理所有业务工作流参数
+   - 中台负责登记和结算
+   - 不负责把每个业务工作流都改写成中台代理执行
+
+### 中台第一阶段功能模块
+
+第一阶段建议将中台功能收敛为 5 个模块：
+
+1. 用户与登录态承接模块
+2. 工作流调用登记模块
+3. 积分账户与结算模块
+4. 调用记录与状态沉淀模块
+5. 后台查询与人工调整模块
+
 ### 第一阶段核心接口建议
 
 - 调用前登记接口
@@ -946,7 +1077,7 @@ workflow_definitions
 - 不同类型工作流应逐步统一请求字段、结果字段和状态字段
 - 可变计量工作流需要补充结果数量或结算依据字段
 - `WF-003` 场景下，中台需要同时支持：
-  - 工作流开始阶段的预登记/预冻结
+  - 调用登记阶段的预冻结
   - 工作流结束阶段的结果回写/正式结算
 
 ### Step 6 当前正式结论
@@ -954,10 +1085,12 @@ workflow_definitions
 - 第一阶段 API 建议统一挂在 `/api/v1`
 - 中台接口先分三类：
   - 前端查询类
-  - 工作流回写类
+  - 核心流程类
   - 后台管理类
-- 所有工作流回写接口必须支持幂等
-- 工作流开始阶段与结束阶段采用两次显式调用，不建议合并成一个接口
+- 所有核心接口必须支持幂等
+- 第一阶段围绕两个核心接口收敛：
+  - `register`
+  - `callback`
 - `run_id` 由中台分配
 - `request_id` 由调用侧或工作流侧生成，用于幂等控制
 - 所有接口统一返回：
@@ -968,11 +1101,10 @@ workflow_definitions
 
 ### API 分类清单
 
-#### A. 工作流回写类
+#### A. 核心流程类
 
-1. `POST /api/v1/workflow-runs/start`
-2. `POST /api/v1/workflow-runs/finish`
-3. `POST /api/v1/workflow-runs/{run_id}/heartbeat`（可选，第一阶段可后补）
+1. `POST /api/v1/workflow-runs/register`
+2. `POST /api/v1/workflow-runs/callback`
 
 #### B. 前端查询类
 
@@ -993,13 +1125,14 @@ workflow_definitions
 
 ### 核心接口 v1 草案
 
-#### 1. 工作流开始登记接口
+#### 1. 调用登记接口
 
-`POST /api/v1/workflow-runs/start`
+`POST /api/v1/workflow-runs/register`
 
 用途：
 
-- 创建本次运行记录
+- 调用前准入
+- 调用登记
 - 执行预冻结
 - 返回 `run_id`
 
@@ -1007,35 +1140,9 @@ workflow_definitions
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `request_id` | 是 | 幂等请求号 |
-| `user_id` | 是 | 用户标识 |
-| `product_code` | 是 | 产品编码 |
 | `workflow_code` | 是 | 工作流编码 |
+| `client_request_id` | 是 | 调用侧幂等号 |
 | `request_payload_summary` | 是 | 请求摘要对象 |
-| `metering_context` | 是 | 计量上下文对象 |
-| `started_at` | 否 | 工作流开始时间 |
-
-其中 `metering_context` 建议结构：
-
-```json
-{
-  "metering_mode": "fixed_points",
-  "charge_points": 10,
-  "estimated_count": null,
-  "unit_points": null
-}
-```
-
-对于 `WF-003`：
-
-```json
-{
-  "metering_mode": "result_count",
-  "charge_points": null,
-  "estimated_count": 6,
-  "unit_points": 3
-}
-```
 
 建议返回：
 
@@ -1046,31 +1153,31 @@ workflow_definitions
   "request_id": "req_xxx",
   "data": {
     "run_id": "run_20260325_000001",
-    "status": "accepted",
-    "billing_status": "frozen",
+    "register_status": "approved",
     "estimated_frozen_points": 18,
-    "available_points": 120,
-    "frozen_points": 18,
-    "billing_enabled": true
+    "estimated_count": 6,
+    "message": "ok"
   }
 }
 ```
 
 处理要求：
 
-- 若 `request_id` 重复且请求内容一致，应返回同一个 `run_id`
+- 若 `client_request_id` 重复且请求内容一致，应返回同一个 `run_id`
+- 前端不显式传 `user_id`，由中台基于同站点登录态识别当前用户
+- `request_payload_summary` 只传摘要，不传文件本体
 - 若余额不足，直接返回业务错误，不创建可执行任务
-- 若工作流处于免费试用，可返回 `billing_status=free_pass`
 
-#### 2. 工作流结束回写接口
+#### 2. 结果回写接口
 
-`POST /api/v1/workflow-runs/finish`
+`POST /api/v1/workflow-runs/callback`
 
 用途：
 
 - 回写执行结果
-- 完成正式扣费或回滚
-- 沉淀结算结果
+- 回写实际结算依据
+- 驱动正式扣费或回滚
+- 更新调用记录状态
 
 建议入参：
 
@@ -1079,33 +1186,12 @@ workflow_definitions
 | `run_id` | 是 | 运行单号 |
 | `workflow_code` | 是 | 工作流编码 |
 | `status` | 是 | 执行状态 |
-| `finished_at` | 否 | 结束时间 |
+| `finished_at` | 是 | 结束时间 |
+| `actual_completed_count` | 条件必填 | `WF-003` 必填 |
 | `result_summary` | 否 | 结果摘要 |
-| `result_url` | 否 | 结果地址 |
+| `result_urls` | 否 | 结果地址数组 |
 | `external_task_id` | 否 | 第三方任务号 |
-| `error_code` | 否 | 错误码 |
 | `error_message` | 否 | 错误信息 |
-| `settlement_context` | 否 | 结算上下文对象 |
-
-其中 `settlement_context` 建议结构：
-
-```json
-{
-  "actual_completed_count": 5,
-  "actual_charge_points": 15,
-  "refund_points": 3
-}
-```
-
-固定计量工作流也建议统一带上：
-
-```json
-{
-  "actual_completed_count": null,
-  "actual_charge_points": 10,
-  "refund_points": 0
-}
-```
 
 建议返回：
 
@@ -1128,8 +1214,8 @@ workflow_definitions
 
 - `success` 时完成正式扣减
 - `failed` / `timeout` / `cancelled` 时执行回滚
-- 可变计量工作流必须支持“冻结大于实际扣减”的差额返还
-- 同一个 `run_id` 的结束回写必须幂等
+- `WF-003` 必须按 `actual_completed_count` 进行最终结算
+- 同一个 `run_id` 的回写必须幂等
 
 #### 3. 工作流列表接口
 
@@ -1137,19 +1223,17 @@ workflow_definitions
 
 用途：
 
-- 给积分系统前端展示产品与工作流入口
-- 返回是否启用计费、计量模式、基础说明
+- 给积分系统前端展示工作流入口
+- 返回计量模式、基础说明
 
 建议返回字段：
 
-- `product_code`
 - `workflow_code`
 - `workflow_name`
 - `current_status`
 - `metering_mode`
 - `base_points`
 - `unit_points`
-- `billing_enabled`
 - `description`
 
 #### 4. 我的积分账户接口
@@ -1246,7 +1330,6 @@ workflow_definitions
 - `request_id`：幂等号
 - `run_id`：运行单号
 - `user_id`：用户唯一标识
-- `product_code`：产品编码
 - `workflow_code`：工作流编码
 
 #### 状态字段
@@ -1298,7 +1381,7 @@ workflow_definitions
 
 ### Step 6 仍待继续确认的问题
 
-- 前端鉴权是直接透传现有登录态，还是由中台单独验签
+- 同站点登录态在 `调用侧 -> 中台` 这段如何完成服务端校验
 - 工作流回写接口采用内网白名单、签名还是双重校验
 - `heartbeat` 接口第一期是否就上
 - `WF-003` 的结果地址是单条还是多条数组
@@ -1359,19 +1442,49 @@ workflow_definitions
 
 ### 当前建议
 
-- H5：保持现状
+- 前端：现有业务前端保持现状，`积分系统前端` 建设方式待定
 - 工作流执行：n8n 保持现状
 - Python 测试流：保持现状
-- 中控服务：NestJS 或同类轻服务
-- 数据库：PostgreSQL
-- 缓存：Redis（建议）
+- 中控服务：NestJS
+- 数据库：MySQL
+- 缓存：第一阶段暂不上 Redis，预留接入位
 - 部署：Docker Compose
 - 服务器：4C8G100G SSD 起步
 
+### 当前已确认结论
+
+- 第一阶段中控服务正式采用 `NestJS`
+- 第一阶段数据库正式采用 `MySQL`
+- 第一阶段缓存层暂不上 `Redis`
+- 但系统设计需预留 Redis 后续接入位置，用于：
+  - 幂等优化
+  - 热数据缓存
+  - 限流
+  - 分布式锁
+
+### 当前建议原因
+
+- `NestJS` 适合作为第一阶段中台接口服务落地，便于承接：
+  - 调用登记
+  - 结果回写
+  - 积分查询
+  - 后台接口
+- 前端形态当前仍需结合主站方案继续对齐，因此暂不在 Step 8 写死 `积分系统前端` 的建设方式
+- `MySQL` 更符合当前团队熟悉度，便于第一阶段快速落地
+- 第一阶段数据体量不大，MySQL 足以承接：
+  - 积分冻结
+  - 正式扣减
+  - 失败回滚
+  - 积分流水
+  - 调用记录
+- 建议统一使用 `InnoDB` 引擎，保证事务能力
+- 第一阶段不上 `Redis`，是为了减少部署和工程复杂度
+- 第一阶段核心闭环将按 MySQL 事务模型实现
+
 ### 需要对齐的问题
 
-- 中控服务语言选型
-- 数据库最终选型
+- `积分系统前端` 是在现有 H5 上扩展，还是新建同站点前端
+- 主站登录与 `积分系统前端` 的关系
 - 是否单机部署
 - 是否要先做 Redis
 - 是否需要日志监控
@@ -1417,15 +1530,15 @@ workflow_definitions
 
 采用：
 
-**业务前端先登记中台，再调用工作流 + n8n 主动回写中台**
+**业务前端先登记中台，再调用工作流 + n8n / Python 工作流主动回写中台**
 
 即：
 
-- 用户先在积分系统前端选择产品
+- 用户先在积分系统前端选择工作流
 - 再进入具体工作流业务前端提交业务参数
 - 业务前端先请求中台完成登记、校验和 `run_id` 分配
 - 再携带 `run_id` 请求 n8n webhook
-- n8n 在结束阶段主动回写中台接口
+- `n8n / Python 工作流` 在结束阶段主动回写中台接口
 - 中台完成冻结、结算、统计和记录沉淀
 
 ## 3.3 当前推荐第一期范围
@@ -1433,7 +1546,7 @@ workflow_definitions
 第一期建议只做：
 
 - 现有工作流统一纳管
-- 固定积分计量
+- 积分计量能力
 - 按结果数量计量的特殊工作流支持
 - 用户与工作流维度折扣支持
 - 折扣后统一向上取整
@@ -1575,7 +1688,6 @@ workflow_definitions
 
 - 每个工作流的正式用途说明
 - 每个工作流的入参与出参结构
-- `WF-003` 当前免费试用如何配置
 - `WF-003` 预估张数字段定义
 - `WF-003` 最大生成张数或最大扣分上限
 - 中台预登记接口字段
